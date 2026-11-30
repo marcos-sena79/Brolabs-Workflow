@@ -11,12 +11,13 @@ import {
   Search,
   UserCheck,
   Ban,
+  EyeOff,
 } from 'lucide-react';
 import { useAgile } from '../context/AgileContext';
 import { TaskCard } from './TaskCard';
 import { IssueTypeIcon } from './AgileIcons';
 import { IssueType, Task } from '../types';
-import { isTaskDone } from '../utils/agileHelpers';
+import { getVisibleColumns, isTaskDone } from '../utils/agileHelpers';
 import { taskHasAssignee } from '../utils/taskAssignees';
 
 const ISSUE_TYPE_FILTER_OPTIONS: { value: IssueType; label: string }[] = [
@@ -38,10 +39,17 @@ export const KanbanBoard: React.FC = () => {
     currentUser,
     setSelectedTaskModalId,
     setIsCreateModalOpen,
+    setIsBoardSettingsOpen,
     createTask,
     moveTask,
     can,
   } = useAgile();
+
+  // Colunas ocultas nas configurações do quadro não aparecem no Kanban
+  const visibleColumns = getVisibleColumns(currentBoard.columns);
+  const visibleColumnIds = new Set(visibleColumns.map((c) => c.id));
+  const hiddenColumns = currentBoard.columns.filter((c) => !visibleColumnIds.has(c.id));
+  const shownTasksCount = filteredBoardTasks.filter((t) => visibleColumnIds.has(t.statusId)).length;
 
   // Column quick add state
   const [quickAddColumnId, setQuickAddColumnId] = useState<string | null>(null);
@@ -341,9 +349,30 @@ export const KanbanBoard: React.FC = () => {
             </select>
           </div>
 
-          <span className="text-[11px] text-slate-400 ml-auto">
-            Exibindo <span className="font-semibold text-slate-700 dark:text-slate-200">{filteredBoardTasks.length}</span> de{' '}
-            {boardTasks.length} tarefas
+          <span className="text-[11px] text-slate-400 ml-auto flex items-center gap-2 flex-wrap justify-end">
+            {hiddenColumns.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setIsBoardSettingsOpen(true)}
+                disabled={!can('canManageBoard')}
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 enabled:hover:bg-amber-100 dark:enabled:hover:bg-amber-900/40 disabled:cursor-default"
+                title={
+                  can('canManageBoard')
+                    ? 'Colunas ocultas — clique para gerenciar nas configurações do quadro'
+                    : 'Colunas ocultas nas configurações do quadro'
+                }
+              >
+                <EyeOff className="w-3 h-3" />
+                Ocultas:{' '}
+                {hiddenColumns
+                  .map((c) => `${c.title} (${filteredBoardTasks.filter((t) => t.statusId === c.id).length})`)
+                  .join(', ')}
+              </button>
+            )}
+            <span>
+              Exibindo <span className="font-semibold text-slate-700 dark:text-slate-200">{shownTasksCount}</span> de{' '}
+              {boardTasks.length} tarefas
+            </span>
           </span>
         </div>
       </div>
@@ -351,7 +380,7 @@ export const KanbanBoard: React.FC = () => {
       {/* Kanban Columns Canvas */}
       <div className="flex-1 min-h-0 overflow-x-auto p-3 sm:p-4 lg:p-6 snap-x snap-proximity">
         <div className="flex items-start gap-4 min-w-max h-full">
-          {currentBoard.columns.map((column) => {
+          {visibleColumns.map((column) => {
             const columnTasks = filteredBoardTasks.filter((t) => t.statusId === column.id);
             const isWipExceeded = column.wipLimit && columnTasks.length > column.wipLimit;
             const isDragOver = dragOverColumnId === column.id;

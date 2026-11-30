@@ -34,6 +34,9 @@ import {
   appSettingSchema,
   memberCreateSchema,
   memberUpdateSchema,
+  adminMemberCreateSchema,
+  adminMemberUpdateSchema,
+  adminPasswordSchema,
   boardCreateSchema,
   boardUpdateSchema,
   taskCreateSchema,
@@ -71,6 +74,13 @@ import {
   requireAdmin,
   type EffectivePermissions,
 } from './src/server/permissions';
+import {
+  checkAdminMemberChange,
+  checkAdminMemberDelete,
+  countActiveAdmins,
+  getMemberUsage,
+  mapAdminMember,
+} from './src/server/memberAdmin';
 import {
   getStorage,
   storageBucket,
@@ -489,7 +499,11 @@ app.get('/api/health', async (req, res) => {
 // Full initial state for fast bootstrap
 app.get('/api/initial-state', authenticateToken, async (req, res) => {
   try {
-    const memberRes = await query('SELECT system_role, email, preferences FROM members WHERE id = $1', [req.memberId]);
+    const memberRes = await query('SELECT system_role, email, preferences, active FROM members WHERE id = $1', [req.memberId]);
+    // Conta excluída ou desativada: 403 faz o cliente encerrar a sessão
+    if (memberRes.rows.length === 0 || memberRes.rows[0].active === false) {
+      return res.status(403).json({ error: 'Usuário desativado ou removido' });
+    }
     const isAdmin = memberRes.rows[0]?.system_role === 'admin';
     const myEmail = memberRes.rows[0]?.email || '';
     const myPreferences = safeJsonOrRaw(memberRes.rows[0]?.preferences, {});
@@ -600,6 +614,7 @@ app.get('/api/initial-state', authenticateToken, async (req, res) => {
       currentBoardId,
       currentUserId,
       myPermissions,
+      isAdmin,
       preferences: myPreferences,
     });
   } catch (error: any) {
@@ -706,6 +721,9 @@ app.post('/api/auth/login', validateBody(loginSchema), async (req, res) => {
     if (!passwordValid) {
       return res.status(401).json({ error: 'E-mail ou senha incorretos' });
     }
+    if (memberRow.active === false) {
+      return res.status(403).json({ error: 'Usuário desativado. Procure um administrador.' });
+    }
 
     await updateLastLogin(memberRow.id);
 
@@ -744,6 +762,9 @@ app.get('/api/auth/me', authenticateToken, async (req, res) => {
     const memberRow = await findMemberById(memberId);
     if (!memberRow) {
       return res.status(404).json({ error: 'Membro não encontrado' });
+    }
+    if (memberRow.active === false) {
+      return res.status(403).json({ error: 'Usuário desativado' });
     }
     res.json({ success: true, member: mapAuthMember(memberRow) });
   } catch (error: any) {
@@ -1875,15 +1896,47 @@ app.put('/api/boards/:id', authenticateToken, requireBoardPermission('canManageB
 });
 
 app.delete('/api/boards/:id', authenticateToken, requireBoardPermission('canManageBoard'), async (req, res) => {
+  let client: PoolClient | undefined;
+  let transactionStarted = false;
   try {
     const { id } = req.params;
-    await query('DELETE FROM tasks WHERE board_id = $1', [id]);
-    await query('DELETE FROM sprints WHERE board_id = $1', [id]);
-    await query('DELETE FROM boards WHERE id = $1', [id]);
+    // Exclusão é irreversível: só o proprietário do quadro ou um admin
+    const perms = req.boardPermissions;
+    if (!perms?.isAdmin && perms?.role !== 'owner') {
+      return res.status(403).json({ error: 'Apenas o proprietário do quadro ou um administrador pode excluí-lo' });
+    }
+
+    client = await pool.connect();
+    await client.query('BEGIN');
+    transactionStarted = true;
+
+    const existing = await client.query('SELECT id FROM boards WHERE id = $1 FOR UPDATE', [id]);
+    if (existing.rows.length === 0) {
+      await client.query('ROLLBACK');
+      transactionStarted = false;
+      return res.status(404).json({ error: 'Quadro não encontrado' });
+    }
+
+    // Tarefas de outros quadros que apontavam para tarefas deste perdem o vínculo de pai
+    await client.query(
+      `UPDATE tasks SET parent_id = NULL
+       WHERE board_id <> $1 AND parent_id IN (SELECT id FROM tasks WHERE board_id = $1)`,
+      [id]
+    );
+    await client.query('DELETE FROM tasks WHERE board_id = $1', [id]);
+    await client.query('DELETE FROM sprints WHERE board_id = $1', [id]);
+    // board_members, notas, to-dos e anexos caem via ON DELETE CASCADE
+    await client.query('DELETE FROM boards WHERE id = $1', [id]);
+
+    await client.query('COMMIT');
+    transactionStarted = false;
     res.json({ success: true });
   } catch (error: any) {
+    if (transactionStarted && client) await client.query('ROLLBACK').catch(() => {});
     console.error('Error deleting board:', error);
     res.status(500).json({ error: error.message });
+  } finally {
+    client?.release();
   }
 });
 
@@ -2453,7 +2506,7 @@ app.patch(
   async (req, res) => {
     try {
       const { id, columnId } = req.params;
-      const { title, accentColor, wipLimit, isDone, version } = req.body;
+      const { title, accentColor, wipLimit, isDone, hidden, version } = req.body;
 
       const boardRes = await query('SELECT * FROM boards WHERE id = $1', [id]);
       if (boardRes.rows.length === 0) {
@@ -2476,8 +2529,13 @@ app.patch(
         }
         if (isDone === true) updated.isDone = true;
         if (isDone === false) delete updated.isDone;
+        if (hidden === true) updated.hidden = true;
+        if (hidden === false) delete updated.hidden;
         return updated;
       });
+      if (hidden === true && columns.every((c: any) => c.hidden)) {
+        return res.status(422).json({ error: 'O quadro precisa de ao menos uma coluna visível' });
+      }
       if (isDone === true) {
         columns = columns.map((c: any) => {
           if (c.id === columnId) return { ...c, isDone: true };
@@ -2628,7 +2686,7 @@ app.delete('/api/boards/:id/columns/:columnId', authenticateToken, requireBoardP
 
 // --- MEMBERS ENDPOINTS --- //
 
-app.post('/api/members', authenticateToken, validateBody(memberCreateSchema), async (req, res) => {
+app.post('/api/members', authenticateToken, requireAdmin(), validateBody(memberCreateSchema), async (req, res) => {
   try {
     const m = req.body;
     await query(
@@ -2646,7 +2704,18 @@ app.post('/api/members', authenticateToken, validateBody(memberCreateSchema), as
 app.put('/api/members/:id', authenticateToken, validateBody(memberUpdateSchema), async (req, res) => {
   try {
     const { id } = req.params;
-    const updates = req.body;
+    const updates = { ...req.body };
+
+    // Só o próprio usuário (perfil) ou um admin pode alterar dados de um membro
+    const actorRes = await query('SELECT system_role FROM members WHERE id = $1', [req.memberId]);
+    const actorIsAdmin = actorRes.rows[0]?.system_role === 'admin';
+    if (!actorIsAdmin && req.memberId !== id) {
+      return res.status(403).json({ error: 'Apenas administradores podem alterar dados de outros usuários' });
+    }
+    // Ativação/desativação e e-mail (login) só pela gestão de usuários (/api/admin/members),
+    // que aplica as travas de último admin e e-mail duplicado
+    delete updates.active;
+    delete updates.email;
 
     const existingRes = await query('SELECT * FROM members WHERE id = $1', [id]);
     if (existingRes.rows.length === 0) {
@@ -2667,6 +2736,146 @@ app.put('/api/members/:id', authenticateToken, validateBody(memberUpdateSchema),
     res.json({ success: true, member: merged });
   } catch (error: any) {
     console.error('Error updating member:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// --- GESTÃO DE USUÁRIOS (somente admin) --- //
+
+const isUniqueViolation = (error: any) => error?.code === '23505';
+
+app.get('/api/admin/members', authenticateToken, requireAdmin(), async (_req, res) => {
+  try {
+    const r = await query('SELECT * FROM members ORDER BY name ASC');
+    res.json({ members: r.rows.map(mapAdminMember) });
+  } catch (error: any) {
+    console.error('Error listing members (admin):', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.post('/api/admin/members', authenticateToken, requireAdmin(), validateBody(adminMemberCreateSchema), async (req, res) => {
+  try {
+    const m = req.body;
+    if (await findMemberByEmail(m.email)) {
+      return res.status(409).json({ error: 'E-mail já cadastrado' });
+    }
+    const id = `mem-${crypto.randomUUID().slice(0, 8)}`;
+    const passwordHash = await hashPassword(m.password);
+    const r = await query(
+      `INSERT INTO members (id, name, email, avatar, role, department, weekly_capacity_hours, active, password_hash, system_role)
+       VALUES ($1, $2, $3, '', $4, $5, $6, $7, $8, $9)
+       RETURNING *`,
+      [
+        id,
+        m.name,
+        m.email,
+        m.role || '',
+        m.department || '',
+        m.weeklyCapacityHours ?? 40,
+        m.active !== false,
+        passwordHash,
+        m.systemRole || 'member',
+      ]
+    );
+    res.status(201).json({ member: mapAdminMember(r.rows[0]) });
+  } catch (error: any) {
+    if (isUniqueViolation(error)) return res.status(409).json({ error: 'E-mail já cadastrado' });
+    console.error('Error creating member (admin):', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.put('/api/admin/members/:id', authenticateToken, requireAdmin(), validateBody(adminMemberUpdateSchema), async (req, res) => {
+  try {
+    const { id } = req.params;
+    const updates = req.body;
+
+    const row = await findMemberById(id);
+    if (!row) return res.status(404).json({ error: 'Usuário não encontrado' });
+    const current = mapAdminMember(row);
+
+    const blocked = checkAdminMemberChange({
+      actorId: req.memberId!,
+      target: current,
+      updates,
+      activeAdminCount: await countActiveAdmins({ query }),
+    });
+    if (blocked) return res.status(422).json({ error: blocked });
+
+    if (updates.email && updates.email !== current.email) {
+      const other = await findMemberByEmail(updates.email);
+      if (other && other.id !== id) return res.status(409).json({ error: 'E-mail já cadastrado' });
+    }
+
+    const merged = { ...current, ...updates };
+    const r = await query(
+      `UPDATE members SET
+         name = $1, email = $2, avatar = $3, role = $4, department = $5,
+         weekly_capacity_hours = $6, active = $7, system_role = $8
+       WHERE id = $9
+       RETURNING *`,
+      [
+        merged.name,
+        merged.email,
+        merged.avatar,
+        merged.role,
+        merged.department,
+        merged.weeklyCapacityHours,
+        merged.active,
+        merged.systemRole,
+        id,
+      ]
+    );
+    res.json({ member: mapAdminMember(r.rows[0]) });
+  } catch (error: any) {
+    if (isUniqueViolation(error)) return res.status(409).json({ error: 'E-mail já cadastrado' });
+    console.error('Error updating member (admin):', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.put(
+  '/api/admin/members/:id/password',
+  authenticateToken,
+  requireAdmin(),
+  validateBody(adminPasswordSchema),
+  async (req, res) => {
+    try {
+      const passwordHash = await hashPassword(req.body.password);
+      const r = await query('UPDATE members SET password_hash = $1 WHERE id = $2 RETURNING id', [
+        passwordHash,
+        req.params.id,
+      ]);
+      if (r.rows.length === 0) return res.status(404).json({ error: 'Usuário não encontrado' });
+      res.json({ success: true });
+    } catch (error: any) {
+      console.error('Error resetting password (admin):', error);
+      res.status(500).json({ error: error.message });
+    }
+  }
+);
+
+app.delete('/api/admin/members/:id', authenticateToken, requireAdmin(), async (req, res) => {
+  try {
+    const { id } = req.params;
+    const row = await findMemberById(id);
+    if (!row) return res.status(404).json({ error: 'Usuário não encontrado' });
+
+    const usage = await getMemberUsage({ query }, id);
+    const blocked = checkAdminMemberDelete({
+      actorId: req.memberId!,
+      target: mapAdminMember(row),
+      usage,
+      activeAdminCount: await countActiveAdmins({ query }),
+    });
+    if (blocked) return res.status(409).json({ error: blocked, usage });
+
+    // FKs cuidam do resto: acessos a quadros, to-dos e notas (CASCADE); e-mails e tags (SET NULL)
+    await query('DELETE FROM members WHERE id = $1', [id]);
+    res.json({ success: true });
+  } catch (error: any) {
+    console.error('Error deleting member (admin):', error);
     res.status(500).json({ error: error.message });
   }
 });
@@ -2696,6 +2905,13 @@ app.post('/api/bucket/upload', authenticateToken, async (req, res) => {
     const { memberId, filename, imageBase64 } = req.body;
     if (!imageBase64) {
       return res.status(400).json({ error: 'imageBase64 é obrigatório' });
+    }
+    // Mesma regra do PUT /api/members/:id: só o próprio usuário ou um admin troca o avatar
+    if (memberId && memberId !== req.memberId) {
+      const actorRes = await query('SELECT system_role FROM members WHERE id = $1', [req.memberId]);
+      if (actorRes.rows[0]?.system_role !== 'admin') {
+        return res.status(403).json({ error: 'Apenas administradores podem alterar o avatar de outros usuários' });
+      }
     }
 
     let ext = 'png';

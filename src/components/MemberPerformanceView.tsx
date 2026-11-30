@@ -25,7 +25,7 @@ import { IssueTypeIcon, PriorityIcon } from './AgileIcons';
 import { api } from '../services/api';
 
 export const MemberPerformanceView: React.FC = () => {
-  const { currentBoard, boardTasks, members, setSelectedTaskModalId, updateMember } = useAgile();
+  const { currentBoard, boardTasks, members, setSelectedTaskModalId, updateMember, currentUser, isAdmin } = useAgile();
 
   const [selectedMemberId, setSelectedMemberId] = useState<string>(members[0]?.id || '');
   const [isAvatarModalOpen, setIsAvatarModalOpen] = useState(false);
@@ -216,17 +216,20 @@ export const MemberPerformanceView: React.FC = () => {
                   alt={selectedMember.name}
                   className="w-14 h-14 rounded-full object-cover border-2 border-indigo-500 shadow-xs bg-slate-100 dark:bg-slate-800"
                 />
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsAvatarModalOpen(true);
-                    loadBucketAvatars();
-                  }}
-                  title="Alterar foto (Upload para o Bucket)"
-                  className="absolute -bottom-1 -right-1 p-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-full shadow-md transition-transform group-hover:scale-110 cursor-pointer"
-                >
-                  <Camera className="w-3.5 h-3.5" />
-                </button>
+                {/* Só o próprio usuário ou um admin altera a foto (o servidor aplica a mesma regra) */}
+                {(isAdmin || selectedMember.id === currentUser?.id) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsAvatarModalOpen(true);
+                      loadBucketAvatars();
+                    }}
+                    title="Alterar foto (Upload para o Bucket)"
+                    className="absolute -bottom-1 -right-1 p-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-full shadow-md transition-transform group-hover:scale-110 cursor-pointer"
+                  >
+                    <Camera className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
               <div>
                 <div className="flex items-center gap-2">

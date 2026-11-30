@@ -1,5 +1,19 @@
 import React, { useEffect, useState } from 'react';
-import { X, Plus, Trash2, ArrowUp, ArrowDown, CheckCircle2, Circle, Globe, Link2, Copy, Check } from 'lucide-react';
+import {
+  X,
+  Plus,
+  Trash2,
+  ArrowUp,
+  ArrowDown,
+  CheckCircle2,
+  Circle,
+  Globe,
+  Link2,
+  Copy,
+  Check,
+  Eye,
+  EyeOff,
+} from 'lucide-react';
 import { useAgile } from '../context/AgileContext';
 import { api } from '../services/api';
 import { BoardShareInfo, Column } from '../types';
@@ -19,6 +33,10 @@ export const BoardSettingsModal: React.FC = () => {
     updateBoard,
     updateTask,
     refetchDbData,
+    deleteBoard,
+    boards,
+    myPermissions,
+    isAdmin,
   } = useAgile();
 
   const [newTitle, setNewTitle] = useState('');
@@ -36,11 +54,16 @@ export const BoardSettingsModal: React.FC = () => {
   const [epicName, setEpicName] = useState('');
   const [epicColor, setEpicColor] = useState('#8b5cf6');
   const [epicDesc, setEpicDesc] = useState('');
+  const [deleteConfirm, setDeleteConfirm] = useState('');
+  const [deleteError, setDeleteError] = useState('');
+  const [deletingBoard, setDeletingBoard] = useState(false);
 
   useEffect(() => {
     if (!isBoardSettingsOpen || !currentBoard?.id) return;
     let cancelled = false;
     setShareError('');
+    setDeleteConfirm('');
+    setDeleteError('');
     api
       .getBoardShare(currentBoard.id)
       .then((s) => {
@@ -57,6 +80,7 @@ export const BoardSettingsModal: React.FC = () => {
   if (!isBoardSettingsOpen) return null;
 
   const columns = [...currentBoard.columns].sort((a, b) => a.order - b.order);
+  const visibleColumnsCount = columns.filter((c) => !c.hidden).length;
 
   const handleVersionError = async (err: any) => {
     if (err?.message?.includes('modificado por outro usuário') || err?.message?.includes('409')) {
@@ -122,6 +146,24 @@ export const BoardSettingsModal: React.FC = () => {
   };
 
   const isPublic = share?.visibility === 'public';
+
+  // --- Exclusão do quadro (somente proprietário ou admin) ---
+  const canDeleteBoard = isAdmin || myPermissions[currentBoard.id]?.role === 'owner';
+  const isLastBoard = boards.length <= 1;
+  const boardTaskCount = boardTasks.length;
+
+  const handleDeleteBoard = async () => {
+    if (deleteConfirm.trim() !== currentBoard.key) return;
+    setDeletingBoard(true);
+    setDeleteError('');
+    try {
+      await deleteBoard(currentBoard.id);
+    } catch (err: any) {
+      setDeleteError(err?.message || 'Falha ao excluir o quadro');
+    } finally {
+      setDeletingBoard(false);
+    }
+  };
 
   // --- Épicos (catálogo do quadro — boards.epics) ---
   const epics = currentBoard.epics || [];
@@ -282,6 +324,27 @@ export const BoardSettingsModal: React.FC = () => {
                 >
                   {col.isDone ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Circle className="w-3.5 h-3.5" />}
                   Concluído
+                </button>
+
+                <button
+                  onClick={() => run(() => updateColumn(col.id, { hidden: !col.hidden }))}
+                  aria-pressed={Boolean(col.hidden)}
+                  className={`flex items-center gap-1 text-[11px] font-medium px-2 py-1 rounded transition-colors disabled:opacity-40 ${
+                    col.hidden
+                      ? 'bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300'
+                      : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-700'
+                  }`}
+                  title={
+                    col.hidden
+                      ? 'Coluna oculta no quadro — clique para exibir'
+                      : visibleColumnsCount <= 1
+                      ? 'O quadro precisa de ao menos uma coluna visível'
+                      : 'Ocultar coluna no quadro (as tarefas continuam com este status)'
+                  }
+                  disabled={busy || (!col.hidden && visibleColumnsCount <= 1)}
+                >
+                  {col.hidden ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  {col.hidden ? 'Oculta' : 'Visível'}
                 </button>
 
                 <div className="flex items-center gap-0.5 ml-auto">
@@ -605,6 +668,48 @@ export const BoardSettingsModal: React.FC = () => {
 
           {shareError && <p className="text-[10px] text-rose-500">{shareError}</p>}
         </div>
+
+        {/* Zona de perigo: excluir quadro */}
+        {canDeleteBoard && (
+          <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-rose-500">Zona de perigo</p>
+            <div className="p-3 rounded-lg border border-rose-200 dark:border-rose-900 bg-rose-50/60 dark:bg-rose-950/20 space-y-2.5">
+              <div>
+                <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">Excluir este quadro</p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Remove permanentemente o quadro com {boardTaskCount} tarefa(s) ativa(s) — e também as
+                  arquivadas —, sprints, notas, anexos e acessos. Esta ação não pode ser desfeita.
+                </p>
+              </div>
+              {isLastBoard ? (
+                <p className="text-[11px] text-amber-700 dark:text-amber-400">
+                  Este é o único quadro disponível — crie outro quadro antes de excluí-lo.
+                </p>
+              ) : (
+                <div className="flex items-center gap-2 flex-wrap">
+                  <label className="text-[11px] text-slate-600 dark:text-slate-400">
+                    Digite <span className="font-mono font-bold text-rose-600">{currentBoard.key}</span> para confirmar:
+                  </label>
+                  <input
+                    value={deleteConfirm}
+                    onChange={(e) => setDeleteConfirm(e.target.value)}
+                    placeholder={currentBoard.key}
+                    className="w-32 text-xs font-mono px-2 py-1.5 rounded-md bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-800 text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-rose-500"
+                  />
+                  <button
+                    onClick={handleDeleteBoard}
+                    disabled={deletingBoard || deleteConfirm.trim() !== currentBoard.key}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-md bg-rose-600 text-white hover:bg-rose-700 disabled:opacity-40 ml-auto"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    {deletingBoard ? 'Excluindo…' : 'Excluir quadro'}
+                  </button>
+                </div>
+              )}
+              {deleteError && <p className="text-[11px] text-rose-600 dark:text-rose-400">{deleteError}</p>}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

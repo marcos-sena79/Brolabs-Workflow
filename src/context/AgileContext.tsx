@@ -151,6 +151,8 @@ interface AgileContextType {
   // Board Operations
   createBoard: (board: { name: string; key: string; description: string; sprintName: string }) => void;
   updateBoard: (boardId: string, updates: Partial<Board>) => void;
+  /** Exclui o quadro (com tarefas e sprints) e troca para outro quadro disponível */
+  deleteBoard: (boardId: string) => Promise<void>;
 
   // Sprints
   createSprint: (data: { name: string; goal: string; startDate: string; endDate: string }) => Promise<Sprint>;
@@ -174,7 +176,7 @@ interface AgileContextType {
   }) => Promise<void>;
   updateColumn: (
     columnId: string,
-    data: { title?: string; accentColor?: string; wipLimit?: number | null; isDone?: boolean }
+    data: { title?: string; accentColor?: string; wipLimit?: number | null; isDone?: boolean; hidden?: boolean }
   ) => Promise<void>;
   reorderColumns: (order: string[]) => Promise<void>;
   deleteColumn: (columnId: string, reassignTo?: string) => Promise<void>;
@@ -182,6 +184,10 @@ interface AgileContextType {
   // Members
   addMember: (member: Omit<Member, 'id'>) => void;
   updateMember: (memberId: string, updates: Partial<Member>) => void;
+  /** Reflete localmente um membro criado/alterado pela Gestão de Usuários (já persistido) */
+  upsertMemberLocal: (member: Member) => void;
+  /** Remove localmente um membro excluído pela Gestão de Usuários (já persistido) */
+  removeMemberLocal: (memberId: string) => void;
 
   // Integrations
   updateIntegrationConfig: (platform: IntegrationPlatform, updates: Partial<IntegrationConfig>) => void;
@@ -228,6 +234,8 @@ interface AgileContextType {
   // Permissões por board (item 5.1)
   myPermissions: Record<string, BoardPermissions>;
   can: (flag: PermissionFlag, boardId?: string) => boolean;
+  /** Usuário logado tem perfil de sistema 'admin' (gestão de usuários) */
+  isAdmin: boolean;
 
   // Anexos de tarefas (item 2.1)
   attachmentsByTask: Record<string, TaskAttachment[]>;
@@ -321,6 +329,7 @@ export const AgileProvider: React.FC<{ children: ReactNode }> = ({ children }) =
 
   // Permissões + anexos (itens 5.1 / 2.1)
   const [myPermissions, setMyPermissions] = useState<Record<string, BoardPermissions>>({});
+  const [isAdmin, setIsAdmin] = useState(false);
   const [attachmentsByTask, setAttachmentsByTask] = useState<Record<string, TaskAttachment[]>>({});
   const [isAttachmentsLoading, setIsAttachmentsLoading] = useState(false);
   const [isBoardAccessOpen, setIsBoardAccessOpen] = useState(false);
@@ -396,6 +405,7 @@ export const AgileProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       setIntegrations(data.integrations || []);
       setWebhookLogs(data.webhookLogs || []);
       setMyPermissions(data.myPermissions || {});
+      setIsAdmin(Boolean(data.isAdmin));
       if (data.emailSettings) {
         setEmailSettings(data.emailSettings);
       }
@@ -1640,6 +1650,30 @@ export const AgileProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     );
   };
 
+  const deleteBoard = async (boardId: string) => {
+    // Sem quadros a UI cai na tela "Nenhum quadro disponível", sem como criar outro
+    const remaining = boards.filter((b) => b.id !== boardId);
+    if (remaining.length === 0) {
+      throw new Error('Não é possível excluir o único quadro disponível. Crie outro quadro antes.');
+    }
+    await api.deleteBoard(boardId);
+
+    setBoards(remaining);
+    setTasks((prev) => prev.filter((t) => t.boardId !== boardId));
+    setSprints((prev) => prev.filter((s) => s.boardId !== boardId));
+    setMyPermissions((prev) => {
+      const { [boardId]: _removed, ...rest } = prev;
+      return rest;
+    });
+    if (activeTimer && tasks.some((t) => t.id === activeTimer.taskId && t.boardId === boardId)) {
+      setActiveTimer(null);
+    }
+    if (currentBoardId === boardId) {
+      setIsBoardSettingsOpen(false);
+      setCurrentBoardId(remaining[0].id);
+    }
+  };
+
   // --- Sprints --- //
 
   /** Espelha a sprint ativa nos campos legados do board (Navbar, dashboards). */
@@ -1755,7 +1789,7 @@ export const AgileProvider: React.FC<{ children: ReactNode }> = ({ children }) =
 
   const updateColumn = async (
     columnId: string,
-    data: { title?: string; accentColor?: string; wipLimit?: number | null; isDone?: boolean }
+    data: { title?: string; accentColor?: string; wipLimit?: number | null; isDone?: boolean; hidden?: boolean }
   ) => {
     try {
       const res = await api.updateColumn(currentBoard.id, columnId, {
@@ -1910,6 +1944,18 @@ export const AgileProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         return m;
       })
     );
+  };
+
+  const upsertMemberLocal = (member: Member) => {
+    setMembers((prev) => {
+      const exists = prev.some((m) => m.id === member.id);
+      const next = exists ? prev.map((m) => (m.id === member.id ? { ...m, ...member } : m)) : [...prev, member];
+      return next.sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+    });
+  };
+
+  const removeMemberLocal = (memberId: string) => {
+    setMembers((prev) => prev.filter((m) => m.id !== memberId));
   };
 
   // Integrations and persistence to NeonDB
@@ -2237,6 +2283,7 @@ export const AgileProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         addComment,
         createBoard,
         updateBoard,
+        deleteBoard,
         createSprint,
         updateSprint,
         deleteSprint,
@@ -2249,6 +2296,8 @@ export const AgileProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         deleteColumn,
         addMember,
         updateMember,
+        upsertMemberLocal,
+        removeMemberLocal,
         updateIntegrationConfig,
         sendTestWebhook,
         startTimer,
@@ -2277,6 +2326,7 @@ export const AgileProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         updateSoundPreferences,
         playSoundEvent,
         myPermissions,
+        isAdmin,
         can,
         attachmentsByTask,
         isAttachmentsLoading,

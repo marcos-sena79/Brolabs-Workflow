@@ -16,6 +16,7 @@ import {
   Shield,
   NotebookPen,
   Tag,
+  UserCog,
 } from 'lucide-react';
 import { useAgile } from '../context/AgileContext';
 import { ViewTab } from '../types';
@@ -38,6 +39,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
     setIsBoardAccessOpen,
     setIsTagsManagerOpen,
     dailyTodos,
+    isAdmin,
   } = useAgile();
 
   const totalTasks = boardTasks.length;
@@ -219,6 +221,25 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
             Etiquetas
           </span>
         </button>
+
+        {isAdmin && (
+          <button
+            onClick={() => setCurrentView('user_management')}
+            className={`w-full flex items-center justify-between py-1.5 px-2 text-[11px] font-medium rounded-md transition-colors ${
+              currentView === 'user_management'
+                ? 'bg-indigo-600 text-white'
+                : 'text-slate-500 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-slate-200/50 dark:hover:bg-slate-800'
+            }`}
+            title="Cadastrar, editar, desativar e excluir usuários"
+          >
+            <span className="flex items-center gap-2">
+              <UserCog
+                className={`w-3.5 h-3.5 ${currentView === 'user_management' ? 'text-white' : 'text-slate-400'}`}
+              />
+              Gestão de Usuários
+            </span>
+          </button>
+        )}
 
         <div className="flex items-center justify-between text-[11px] text-slate-500 px-1">
           <span className="flex items-center gap-1.5">

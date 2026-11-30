@@ -73,6 +73,38 @@ export const memberUpdateSchema = z
   })
   .passthrough();
 
+// --- Gestão de usuários (somente admin) ---
+
+const systemRoleSchema = z.enum(['admin', 'member']);
+const passwordSchema = z.string().min(6, 'A senha precisa de ao menos 6 caracteres').max(200);
+
+export const adminMemberCreateSchema = z.object({
+  name: z.string().trim().min(1).max(255),
+  email: emailSchema,
+  password: passwordSchema,
+  role: z.string().max(150).optional(),
+  department: z.string().max(150).optional(),
+  weeklyCapacityHours: z.number().min(0).max(168).optional(),
+  systemRole: systemRoleSchema.optional(),
+  active: z.boolean().optional(),
+});
+
+export const adminMemberUpdateSchema = z
+  .object({
+    name: z.string().trim().min(1).max(255).optional(),
+    email: emailSchema.optional(),
+    avatar: z.string().max(10000).optional(),
+    role: z.string().max(150).optional(),
+    department: z.string().max(150).optional(),
+    weeklyCapacityHours: z.number().min(0).max(168).optional(),
+    systemRole: systemRoleSchema.optional(),
+    active: z.boolean().optional(),
+  })
+  .strict()
+  .refine((v) => Object.keys(v).length > 0, { message: 'Nada para atualizar' });
+
+export const adminPasswordSchema = z.object({ password: passwordSchema });
+
 // --- Board ---
 
 const columnSchema = z.object({
@@ -81,6 +113,7 @@ const columnSchema = z.object({
   order: z.number().int().min(0),
   wipLimit: z.number().int().min(1).max(999).nullable().optional(),
   accentColor: z.string().max(50).optional(),
+  hidden: z.boolean().optional(),
 });
 
 const epicSchema = z.object({
@@ -122,6 +155,7 @@ export const columnUpdateSchema = z
     accentColor: z.string().max(50).optional(),
     wipLimit: z.number().int().min(1).max(999).nullable().optional(),
     isDone: z.boolean().optional(),
+    hidden: z.boolean().optional(),
     version: z.number().int().min(1),
   })
   .refine((v) => Object.keys(v).some((k) => k !== 'version'), {

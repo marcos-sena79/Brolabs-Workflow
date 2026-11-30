@@ -18,7 +18,14 @@ import { Task } from '../types';
 import { useAgile } from '../context/AgileContext';
 import { IssueTypeIcon, PriorityIcon } from './AgileIcons';
 import { ParentTaskLink } from './ParentTaskLink';
-import { formatHours, formatDate, getRollupHours, isOverdue, isTaskDone } from '../utils/agileHelpers';
+import {
+  formatHours,
+  formatDate,
+  getRollupHours,
+  getVisibleColumns,
+  isOverdue,
+  isTaskDone,
+} from '../utils/agileHelpers';
 import { taskAssigneeIds } from '../utils/taskAssignees';
 import { getParentTask } from '../utils/taskHierarchy';
 
@@ -81,22 +88,23 @@ export const TaskCard: React.FC<TaskCardProps> = ({ task, onOpenModal }) => {
   // Active timer on this specific task
   const isTimerActiveOnThisTask = activeTimer?.taskId === task.id;
 
-  // Column movement helpers
-  const currentColumnIndex = currentBoard.columns.findIndex((c) => c.id === task.statusId);
+  // Column movement helpers — navega só entre as colunas visíveis do quadro
+  const navColumns = getVisibleColumns(currentBoard.columns);
+  const currentColumnIndex = navColumns.findIndex((c) => c.id === task.statusId);
   const canMoveLeft = currentColumnIndex > 0;
-  const canMoveRight = currentColumnIndex < currentBoard.columns.length - 1;
+  const canMoveRight = currentColumnIndex !== -1 && currentColumnIndex < navColumns.length - 1;
 
   const handleMoveLeft = (e: React.MouseEvent) => {
     e.stopPropagation();
     if (canMoveLeft) {
-      moveTask(task.id, currentBoard.columns[currentColumnIndex - 1].id);
+      moveTask(task.id, navColumns[currentColumnIndex - 1].id);
     }
   };
 
   const handleMoveRight = (e: React.MouseEvent) => {
     e.stopPropagation();
     if (canMoveRight) {
-      moveTask(task.id, currentBoard.columns[currentColumnIndex + 1].id);
+      moveTask(task.id, navColumns[currentColumnIndex + 1].id);
     }
   };
 
@@ -397,7 +405,7 @@ export const TaskCard: React.FC<TaskCardProps> = ({ task, onOpenModal }) => {
             {canMoveLeft && (
               <button
                 onClick={handleMoveLeft}
-                title={`Mover para ${currentBoard.columns[currentColumnIndex - 1]?.title}`}
+                title={`Mover para ${navColumns[currentColumnIndex - 1]?.title}`}
                 className="p-0.5 hover:bg-white dark:hover:bg-slate-600 rounded text-slate-600 dark:text-slate-300"
               >
                 <ArrowLeft className="w-3 h-3" />
@@ -406,7 +414,7 @@ export const TaskCard: React.FC<TaskCardProps> = ({ task, onOpenModal }) => {
             {canMoveRight && (
               <button
                 onClick={handleMoveRight}
-                title={`Mover para ${currentBoard.columns[currentColumnIndex + 1]?.title}`}
+                title={`Mover para ${navColumns[currentColumnIndex + 1]?.title}`}
                 className="p-0.5 hover:bg-white dark:hover:bg-slate-600 rounded text-slate-600 dark:text-slate-300"
               >
                 <ArrowRight className="w-3 h-3" />

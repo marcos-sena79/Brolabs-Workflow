@@ -1,4 +1,4 @@
-import { Board, IssueType, Priority, Task, WorkLog } from '../types';
+import { Board, Column, IssueType, Priority, Task, WorkLog } from '../types';
 
 /** Worklog de horas lançadas manualmente (não o registro automático de sub-tarefa concluída). */
 export const isManualWorklog = (wl: Pick<WorkLog, 'source'>): boolean => wl.source !== 'subtask';
@@ -154,6 +154,15 @@ export const isTaskDone = (board: Board, statusId: string): boolean => {
   if (statusId === getDoneColumnId(board)) return true;
   const col = board.columns.find((c) => c.id === statusId);
   return col?.title.toLowerCase().includes('concluíd') ?? false;
+};
+
+/**
+ * Colunas exibidas no Kanban (sem as marcadas como ocultas). Se todas estiverem
+ * ocultas (dado inconsistente), devolve todas para o quadro nunca ficar vazio.
+ */
+export const getVisibleColumns = <C extends Pick<Column, 'hidden'>>(columns: C[]): C[] => {
+  const visible = columns.filter((c) => !c.hidden);
+  return visible.length > 0 ? visible : columns;
 };
 
 /** Id da coluna padrão de "A Fazer" (segunda coluna, fallback 'col-todo'). */

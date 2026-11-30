@@ -97,6 +97,8 @@ export interface Column {
   wipLimit?: number;
   accentColor: string;
   isDone?: boolean;
+  /** Oculta a coluna no Kanban (as tarefas continuam com esse status). */
+  hidden?: boolean;
 }
 
 export interface Epic {
@@ -237,7 +239,37 @@ export type ViewTab =
   | 'time_tracking'
   | 'productivity_reports'
   | 'member_performance'
-  | 'integrations';
+  | 'integrations'
+  | 'user_management';
+
+// --- Gestão de usuários (somente admin) ---
+
+export type SystemRole = 'admin' | 'member';
+
+export interface AdminMember {
+  id: string;
+  name: string;
+  email: string;
+  avatar: string;
+  role: string;
+  department: string;
+  weeklyCapacityHours: number;
+  active: boolean;
+  systemRole: SystemRole;
+  hasPassword: boolean;
+  lastLoginAt: string | null;
+  createdAt: string | null;
+}
+
+export interface AdminMemberInput {
+  name: string;
+  email: string;
+  role: string;
+  department: string;
+  weeklyCapacityHours: number;
+  systemRole: SystemRole;
+  active: boolean;
+}
 
 // --- Permissões por board (item 5.1) ---
 

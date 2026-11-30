@@ -12,6 +12,7 @@ Opções:
   --department <depto>
   --capacity <horas>    (padrão: 40)
   --active <true|false> (padrão: true)
+  --admin               perfil de administrador (acessa a Gestão de Usuários)
   --update              atualiza o usuário se o e-mail já existir`;
 
 function parseArgs(argv: string[]): Record<string, string> {
@@ -41,20 +42,34 @@ async function main() {
   if (!Number.isFinite(capacity)) throw new Error('--capacity inválido');
   const active = a.active ? a.active !== 'false' : true;
   const passwordHash = await bcrypt.hash(a.password, 12);
+  const systemRole = a.admin === 'true' ? 'admin' : 'member';
 
+  // Com --update, --admin promove; sem a flag, mantém o perfil atual (não rebaixa admins)
   const conflict = a.update
     ? `ON CONFLICT (email) DO UPDATE SET name = EXCLUDED.name, avatar = EXCLUDED.avatar, role = EXCLUDED.role,
          department = EXCLUDED.department, weekly_capacity_hours = EXCLUDED.weekly_capacity_hours,
-         active = EXCLUDED.active, password_hash = EXCLUDED.password_hash`
+         active = EXCLUDED.active, password_hash = EXCLUDED.password_hash,
+         system_role = CASE WHEN EXCLUDED.system_role = 'admin' THEN 'admin' ELSE members.system_role END`
     : '';
 
   const res = await query(
-    `INSERT INTO members (id, name, email, avatar, role, department, weekly_capacity_hours, active, password_hash)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ${conflict}
-     RETURNING id, email`,
-    [id, a.name, a.email.toLowerCase(), a.avatar || null, a.role || null, a.department || null, capacity, active, passwordHash]
+    `INSERT INTO members (id, name, email, avatar, role, department, weekly_capacity_hours, active, password_hash, system_role)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ${conflict}
+     RETURNING id, email, system_role`,
+    [
+      id,
+      a.name,
+      a.email.toLowerCase(),
+      a.avatar || null,
+      a.role || null,
+      a.department || null,
+      capacity,
+      active,
+      passwordHash,
+      systemRole,
+    ]
   );
-  console.log(`Usuário salvo: ${res.rows[0].id} <${res.rows[0].email}>`);
+  console.log(`Usuário salvo: ${res.rows[0].id} <${res.rows[0].email}> (perfil: ${res.rows[0].system_role})`);
 }
 
 main()

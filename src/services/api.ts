@@ -27,6 +27,8 @@ import {
   GithubRepoSetting,
   TagDef,
   Sprint,
+  AdminMember,
+  AdminMemberInput,
 } from '../types';
 
 export interface InitialStateResponse {
@@ -42,6 +44,7 @@ export interface InitialStateResponse {
   currentBoardId: string;
   currentUserId: string;
   myPermissions?: Record<string, BoardPermissions>;
+  isAdmin?: boolean;
   preferences?: MemberPreferences;
 }
 
@@ -77,6 +80,21 @@ function getAuthHeaders(): HeadersInit {
     'Content-Type': 'application/json',
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
   };
+}
+
+/** Chamada às rotas /api/admin/members; erros carregam a mensagem do servidor. */
+async function adminRequest(suffix: string, method: string, body?: unknown): Promise<any> {
+  const res = await fetch(`/api/admin/members${suffix}`, {
+    method,
+    headers: getAuthHeaders(),
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const detail = Array.isArray(data?.details) ? data.details.map((d: any) => d.message).join('; ') : '';
+    throw new Error(detail || data?.error || 'Falha na gestão de usuários');
+  }
+  return data;
 }
 
 async function sprintRequest(boardId: string, suffix: string, method: string, body?: unknown): Promise<any> {
@@ -206,7 +224,9 @@ export const api = {
       method: 'DELETE',
       headers: getAuthHeaders(),
     });
-    if (!res.ok) throw new Error('Falha ao deletar board no NeonDB');
+    if (!res.ok) {
+      throw new Error((await res.json().catch(() => ({})))?.error || 'Falha ao excluir o quadro');
+    }
   },
 
   // Sprints
@@ -420,7 +440,14 @@ export const api = {
   async updateColumn(
     boardId: string,
     columnId: string,
-    data: { title?: string; accentColor?: string; wipLimit?: number | null; isDone?: boolean; version: number }
+    data: {
+      title?: string;
+      accentColor?: string;
+      wipLimit?: number | null;
+      isDone?: boolean;
+      hidden?: boolean;
+      version: number;
+    }
   ): Promise<{ columns: Board['columns']; version: number }> {
     const res = await fetch(
       `/api/boards/${encodeURIComponent(boardId)}/columns/${encodeURIComponent(columnId)}`,
@@ -524,6 +551,30 @@ export const api = {
     if (!res.ok) throw new Error('Falha ao atualizar membro no NeonDB');
     const data = await res.json();
     return data.member;
+  },
+
+  // Gestão de usuários (somente admin)
+  async adminListMembers(): Promise<AdminMember[]> {
+    const data = await adminRequest('', 'GET');
+    return data.members;
+  },
+
+  async adminCreateMember(input: AdminMemberInput & { password: string }): Promise<AdminMember> {
+    const data = await adminRequest('', 'POST', input);
+    return data.member;
+  },
+
+  async adminUpdateMember(id: string, updates: Partial<AdminMemberInput>): Promise<AdminMember> {
+    const data = await adminRequest(`/${encodeURIComponent(id)}`, 'PUT', updates);
+    return data.member;
+  },
+
+  async adminSetPassword(id: string, password: string): Promise<void> {
+    await adminRequest(`/${encodeURIComponent(id)}/password`, 'PUT', { password });
+  },
+
+  async adminDeleteMember(id: string): Promise<void> {
+    await adminRequest(`/${encodeURIComponent(id)}`, 'DELETE');
   },
 
   // Task attachments (item 2.1)

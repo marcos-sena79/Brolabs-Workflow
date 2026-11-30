@@ -4,6 +4,7 @@ import {
   getRollupHours,
   getTaskHours,
   getTaskHoursForMember,
+  getVisibleColumns,
   hasManualEstimate,
   isManualWorklog,
 } from '../src/utils/agileHelpers';
@@ -133,5 +134,30 @@ describe('worklogs', () => {
     expect(isManualWorklog({ source: 'subtask' })).toBe(false);
     expect(isManualWorklog({ source: 'manual' })).toBe(true);
     expect(isManualWorklog({})).toBe(true);
+  });
+});
+
+describe('getVisibleColumns', () => {
+  const col = (id: string, hidden?: boolean) => ({
+    id,
+    title: id,
+    order: 0,
+    accentColor: '#64748b',
+    ...(hidden ? { hidden } : {}),
+  });
+
+  it('remove as colunas marcadas como ocultas, preservando a ordem', () => {
+    const cols = [col('col-backlog', true), col('col-todo'), col('col-done')];
+    expect(getVisibleColumns(cols).map((c) => c.id)).toEqual(['col-todo', 'col-done']);
+  });
+
+  it('devolve todas as colunas quando nenhuma está oculta', () => {
+    const cols = [col('col-backlog'), col('col-todo')];
+    expect(getVisibleColumns(cols)).toEqual(cols);
+  });
+
+  it('nunca deixa o quadro vazio: se todas estiverem ocultas, devolve todas', () => {
+    const cols = [col('col-backlog', true), col('col-todo', true)];
+    expect(getVisibleColumns(cols)).toEqual(cols);
   });
 });

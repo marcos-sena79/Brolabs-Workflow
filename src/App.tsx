@@ -12,6 +12,7 @@ import { TimeManagementView } from './components/TimeManagementView';
 import { ProductivityReportView } from './components/ProductivityReportView';
 import { MemberPerformanceView } from './components/MemberPerformanceView';
 import { IntegrationsView } from './components/IntegrationsView';
+import { UserManagementView } from './components/UserManagementView';
 import { TaskModal } from './components/TaskModal';
 import { CreateTaskModal } from './components/CreateTaskModal';
 import { ShortcutsModal } from './components/ShortcutsModal';
@@ -140,6 +141,8 @@ const AppContent: React.FC = () => {
         return <MemberPerformanceView />;
       case 'integrations':
         return <IntegrationsView />;
+      case 'user_management':
+        return <UserManagementView />;
       default:
         return <KanbanBoard />;
     }

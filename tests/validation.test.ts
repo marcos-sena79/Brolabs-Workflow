@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  adminMemberCreateSchema,
+  adminMemberUpdateSchema,
+  adminPasswordSchema,
+  columnUpdateSchema,
   loginSchema,
   noteAiSchema,
   resetDatabaseSchema,
@@ -94,5 +98,39 @@ describe('noteAiSchema', () => {
     expect(noteAiSchema.safeParse({ action: 'summarize' }).success).toBe(true);
     expect(noteAiSchema.safeParse({ action: 'action_items' }).success).toBe(true);
     expect(noteAiSchema.safeParse({ action: 'translate' }).success).toBe(false);
+  });
+});
+
+describe('columnUpdateSchema', () => {
+  it('aceita alternar a visibilidade da coluna', () => {
+    expect(columnUpdateSchema.safeParse({ hidden: true, version: 1 }).success).toBe(true);
+    expect(columnUpdateSchema.safeParse({ hidden: false, version: 3 }).success).toBe(true);
+  });
+
+  it('rejeita hidden não booleano e corpo só com version', () => {
+    expect(columnUpdateSchema.safeParse({ hidden: 'yes', version: 1 }).success).toBe(false);
+    expect(columnUpdateSchema.safeParse({ version: 1 }).success).toBe(false);
+  });
+});
+
+describe('schemas da gestão de usuários', () => {
+  it('cria usuário exigindo senha de 6+ caracteres e normaliza o e-mail', () => {
+    const ok = adminMemberCreateSchema.safeParse({ name: 'Ana', email: ' Ana@X.com ', password: '123456' });
+    expect(ok.success).toBe(true);
+    expect(ok.success && ok.data.email).toBe('ana@x.com');
+    expect(adminMemberCreateSchema.safeParse({ name: 'Ana', email: 'ana@x.com', password: '123' }).success).toBe(false);
+  });
+
+  it('atualização rejeita corpo vazio, campos desconhecidos e perfil inválido', () => {
+    expect(adminMemberUpdateSchema.safeParse({ active: false }).success).toBe(true);
+    expect(adminMemberUpdateSchema.safeParse({ systemRole: 'admin' }).success).toBe(true);
+    expect(adminMemberUpdateSchema.safeParse({}).success).toBe(false);
+    expect(adminMemberUpdateSchema.safeParse({ password_hash: 'x' }).success).toBe(false);
+    expect(adminMemberUpdateSchema.safeParse({ systemRole: 'root' }).success).toBe(false);
+  });
+
+  it('redefinição de senha exige 6+ caracteres', () => {
+    expect(adminPasswordSchema.safeParse({ password: 'abcdef' }).success).toBe(true);
+    expect(adminPasswordSchema.safeParse({ password: 'abc' }).success).toBe(false);
   });
 });

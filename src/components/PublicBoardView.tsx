@@ -4,6 +4,7 @@ import { Eye, Globe, MessageSquare, CheckSquare2, CalendarDays, User, Inbox, Shi
 import { api } from '../services/api';
 import { PublicBoardData, PublicTask, Priority, IssueType } from '../types';
 import { IssueTypeIcon, PriorityIcon } from './AgileIcons';
+import { getVisibleColumns } from '../utils/agileHelpers';
 
 type LoadStatus = 'loading' | 'ready' | 'notfound';
 
@@ -196,7 +197,7 @@ export const PublicBoardView: React.FC = () => {
       {/* Colunas somente leitura */}
       <div className="flex-1 min-h-0 overflow-x-auto p-3 sm:p-4 lg:p-6">
         <div className="flex items-start gap-4 min-w-max h-full">
-          {board.columns.map((column) => {
+          {getVisibleColumns(board.columns).map((column) => {
             const columnTasks = tasks.filter((t) => t.statusId === column.id);
             return (
               <div
