@@ -33,6 +33,8 @@ function applyClass(theme: Theme) {
   const dark = theme === 'dark' || (theme === 'system' && systemPrefersDark());
   document.documentElement.classList.toggle('dark', dark);
   document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+  // PWA: barra de status do celular acompanha o tema (mesmas cores do topo do app)
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#0f172a' : '#ffffff');
 }
 
 export const ThemeProvider: React.FC<{ children: ReactNode }> = ({ children }) => {

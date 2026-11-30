@@ -27,6 +27,7 @@ import { FloatingTimer } from './components/FloatingTimer';
 import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { PrivateRoute } from './components/PrivateRoute';
+import { InstallAppBanner } from './components/InstallAppBanner';
 import { MyTodoView } from './components/MyTodoView';
 import { NotesView } from './components/NotesView';
 import { PublicBoardView } from './components/PublicBoardView';
@@ -202,6 +203,7 @@ export default function App() {
             <Route path="/" element={<AppContent />} />
           </Route>
         </Routes>
+        <InstallAppBanner />
       </BrowserRouter>
       </AuthProvider>
     </ThemeProvider>
