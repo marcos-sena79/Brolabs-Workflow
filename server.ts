@@ -37,6 +37,7 @@ import {
   adminMemberCreateSchema,
   adminMemberUpdateSchema,
   adminPasswordSchema,
+  taskDescriptionAiSchema,
   boardCreateSchema,
   boardUpdateSchema,
   taskCreateSchema,
@@ -81,6 +82,7 @@ import {
   getMemberUsage,
   mapAdminMember,
 } from './src/server/memberAdmin';
+import { buildTaskDescriptionPrompt, cleanAiDescription } from './src/server/ai/taskDescription';
 import {
   getStorage,
   storageBucket,
@@ -1612,6 +1614,88 @@ ${built.context.slice(0, 20000)}
     res.status(mapped.status).json(mapped.body);
   }
 });
+
+// --- Descrição do card com IA: gerar a partir do título ou melhorar o texto atual ---
+// Recebe título/descrição do cliente (o card pode ainda não existir ou ter edição não salva).
+app.post(
+  '/api/boards/:boardId/ai/task-description',
+  authenticateToken,
+  validateBody(taskDescriptionAiSchema),
+  async (req, res) => {
+    const memberId = req.memberId!;
+    const { boardId } = req.params;
+    let inputChars = 0;
+    try {
+      const eff = await resolvePermissions(memberId, boardId);
+      if (!eff || (!eff.canEditTask && !eff.canCreateTask)) {
+        return res.status(403).json({ error: 'Sem permissão para editar cards neste quadro' });
+      }
+
+      const { mode, issueType, title, description, priority, parentId } = req.body;
+      if (mode === 'improve' && !String(description || '').trim()) {
+        return res.status(400).json({ error: 'Não há descrição para melhorar — use "Gerar com IA"' });
+      }
+
+      if (!aiConfigured()) {
+        await logAiUsage(memberId, 'task_description', 0, 0, 'error');
+        return res.status(503).json({ error: 'IA não configurada no servidor', unavailable: true });
+      }
+
+      const retryAfter = await checkAiRateLimit(memberId);
+      if (retryAfter) {
+        await logAiUsage(memberId, 'task_description', 0, 0, 'rate_limited');
+        const minutes = Math.max(1, Math.ceil((retryAfter.getTime() - Date.now()) / 60000));
+        return res
+          .status(429)
+          .json({ error: `Limite de 20 usos/h atingido. Tente em ${minutes} min`, retryAfterMinutes: minutes });
+      }
+
+      const boardRes = await query('SELECT name FROM boards WHERE id = $1', [boardId]);
+      let parentTitle: string | undefined;
+      if (parentId) {
+        const p = await query('SELECT key, title FROM tasks WHERE id = $1 AND board_id = $2', [parentId, boardId]);
+        if (p.rows[0]) parentTitle = `${p.rows[0].key} — ${p.rows[0].title}`;
+      }
+
+      const prompt = buildTaskDescriptionPrompt({
+        mode,
+        issueType,
+        title,
+        description,
+        priority,
+        boardName: boardRes.rows[0]?.name,
+        parentTitle,
+      });
+      inputChars = prompt.length;
+
+      const output = cleanAiDescription(await runAi(prompt), title);
+      if (!output) throw new Error('A IA devolveu uma descrição vazia');
+      await logAiUsage(memberId, 'task_description', inputChars, output.length, 'ok');
+      res.json({
+        content: output,
+        usage: {
+          action: 'task_description',
+          mode,
+          inputChars,
+          outputChars: output.length,
+          provider: aiProvider(),
+          model: aiModel(),
+        },
+      });
+    } catch (error: any) {
+      const mapped = mapAiError(error);
+      await logAiUsage(
+        memberId,
+        'task_description',
+        inputChars,
+        0,
+        mapped.status === 429 ? 'rate_limited' : 'error'
+      ).catch(() => {});
+      console.error('Task description AI failed:', error);
+      res.status(mapped.status).json(mapped.body);
+    }
+  }
+);
 
 app.delete('/api/tasks/:id', authenticateToken, async (req, res) => {
   let client: PoolClient | undefined;

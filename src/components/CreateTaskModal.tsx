@@ -3,6 +3,7 @@ import { X, Plus, Sparkles } from 'lucide-react';
 import { useAgile } from '../context/AgileContext';
 import { Epic, IssueType, Priority } from '../types';
 import { IssueTypeIcon } from './AgileIcons';
+import { AiDescriptionAssistant } from './AiDescriptionAssistant';
 import { getIssueTypeLabel, getTodoColumnId, hasManualEstimate } from '../utils/agileHelpers';
 import { normalizeAssigneeIds } from '../utils/taskAssignees';
 import { canSetTaskParent, getAllowedParentType } from '../utils/taskHierarchy';
@@ -242,18 +243,28 @@ export const CreateTaskModal: React.FC = () => {
           </div>
 
           {/* Description */}
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              Descrição detalhada
-            </label>
+          <AiDescriptionAssistant
+            boardId={currentBoard.id}
+            title={title}
+            description={description}
+            issueType={issueType}
+            priority={priority}
+            parentId={parentId || null}
+            onApply={setDescription}
+            label={
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Descrição detalhada
+              </label>
+            }
+          >
             <textarea
-              rows={3}
-              placeholder="Contexto, critérios de aceite, links de documentação..."
+              rows={description.length > 200 ? 8 : 3}
+              placeholder="Contexto, critérios de aceite, links de documentação... ou preencha o título e use “Gerar com IA”"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               className="w-full text-xs px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
-          </div>
+          </AiDescriptionAssistant>
 
           {/* Assignees (Item 1 — múltiplos responsáveis), Priority & Epic */}
           <div className={`grid grid-cols-1 gap-3 ${issueType === 'epic' ? 'sm:grid-cols-2' : 'sm:grid-cols-3'}`}>

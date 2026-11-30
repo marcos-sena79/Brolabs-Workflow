@@ -40,6 +40,7 @@ import { IssueType, Priority, Task, DependencyType, TaskPublicLink, VisitorComme
 import { api } from '../services/api';
 import { IssueTypeIcon, PriorityIcon } from './AgileIcons';
 import { RichTextEditor } from './RichTextEditor';
+import { AiDescriptionAssistant } from './AiDescriptionAssistant';
 import { AttachmentSection } from './AttachmentSection';
 import { InAppViewer, ViewerItem } from './InAppViewer';
 import { MarkdownLinkHandler } from '../utils/markdown';
@@ -808,10 +809,22 @@ export const TaskModal: React.FC = () => {
             </div>
 
             {/* Description (editable) */}
-            <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1.5">
-                Descrição do Requisito
-              </label>
+            <AiDescriptionAssistant
+              key={task.id}
+              boardId={task.boardId}
+              title={task.title}
+              description={task.description || ''}
+              issueType={task.issueType}
+              priority={task.priority}
+              parentId={task.parentId}
+              disabled={!can('canEditTask', task.boardId)}
+              onApply={(description) => updateTask(task.id, { description })}
+              label={
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider">
+                  Descrição do Requisito
+                </label>
+              }
+            >
               <RichTextEditor
                 key={task.id}
                 rows={6}
@@ -819,7 +832,7 @@ export const TaskModal: React.FC = () => {
                 onChange={(description) => updateTask(task.id, { description })}
                 placeholder="Detalhes, critérios de aceitação, contexto técnico... (suporta **negrito**, *itálico*, listas, links)"
               />
-            </div>
+            </AiDescriptionAssistant>
 
             {/* Análise com IA (S2, item 7) */}
             {(aiResult || aiError || aiRunning) && (

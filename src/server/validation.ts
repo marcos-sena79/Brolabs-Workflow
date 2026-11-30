@@ -364,6 +364,15 @@ export const noteAiSchema = z.object({
   action: z.enum(['summarize', 'expand', 'action_items']),
 });
 
+export const taskDescriptionAiSchema = z.object({
+  mode: z.enum(['generate', 'improve']),
+  issueType: z.enum(['story', 'task', 'bug', 'epic']).default('task'),
+  title: z.string().trim().min(3, 'Informe um título com ao menos 3 caracteres').max(500),
+  description: z.string().max(50000).optional(),
+  priority: z.string().max(50).optional(),
+  parentId: z.string().max(100).nullable().optional(),
+});
+
 export const noteFromSprintSchema = z.object({
   boardId: idSchema,
 });

@@ -29,6 +29,7 @@ import {
   Sprint,
   AdminMember,
   AdminMemberInput,
+  IssueType,
 } from '../types';
 
 export interface InitialStateResponse {
@@ -986,6 +987,31 @@ export const api = {
   },
 
   /** Item 8 (Onda 2): resumo de comentários/worklogs da tarefa. */
+  /** Gera (a partir do título) ou melhora (texto atual) a descrição de um card com IA. */
+  async generateTaskDescription(
+    boardId: string,
+    input: {
+      mode: 'generate' | 'improve';
+      issueType: IssueType;
+      title: string;
+      description?: string;
+      priority?: string;
+      parentId?: string | null;
+    }
+  ): Promise<{ content: string }> {
+    const res = await fetch(`/api/boards/${encodeURIComponent(boardId)}/ai/task-description`, {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify(input),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const detail = Array.isArray(data?.details) ? data.details.map((d: any) => d.message).join('; ') : '';
+      throw new Error(detail || data?.error || 'Falha ao gerar a descrição com IA');
+    }
+    return data;
+  },
+
   async runTaskSummary(id: string): Promise<{ content: string; empty?: boolean; message?: string }> {
     const res = await fetch(`/api/tasks/${encodeURIComponent(id)}/summary`, {
       method: 'POST',
